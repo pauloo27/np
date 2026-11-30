@@ -55,6 +55,7 @@ func newTmuxCmd() *cobra.Command {
 				return
 			}
 
+			tmuxNewSession := []string{"tmux", "new-session", "-e", "SHOULD_USE_NIX_DEV=" + profile}
 			var profileStartCmd string
 			if profile != "none" {
 				// One evaluation for all windows: parallel `nix develop` calls fight
@@ -64,9 +65,10 @@ func newTmuxCmd() *cobra.Command {
 					os.Exit(1)
 				}
 				profileStartCmd = fmt.Sprintf("%s profile %s --built %s", os.Args[0], profile, builtPath)
+				tmuxNewSession = append(tmuxNewSession, "-e", "NP_BUILT="+builtPath)
 			}
 
-			tmuxNewSession := []string{"tmux", "new-session", "-e", "SHOULD_USE_NIX_DEV=" + profile, "-d", "-s", sessionName, "-c", cwd}
+			tmuxNewSession = append(tmuxNewSession, "-d", "-s", sessionName, "-c", cwd)
 			if profileStartCmd != "" {
 				tmuxNewSession = append(tmuxNewSession, profileStartCmd)
 			}

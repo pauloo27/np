@@ -25,6 +25,9 @@ func newLoadCmd() *cobra.Command {
 			}
 
 			execArgs := []string{npPath, "profile", shouldUse}
+			if builtPath := os.Getenv("NP_BUILT"); builtPath != "" {
+				execArgs = append(execArgs, "--built", builtPath)
+			}
 			if err := syscall.Exec(npPath, execArgs, os.Environ()); err != nil {
 				panic(err)
 			}
