@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -38,19 +39,32 @@ func newSetCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			profilesPath := getProfilesPath()
-			availableProfiles, err := getAvailableProfiles(profilesPath)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error reading profiles: %v\n", err)
-				os.Exit(1)
-			}
+			if isPathProfile(profile) {
+				absPath, err := filepath.Abs(profile)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "error resolving path '%s': %v\n", profile, err)
+					os.Exit(1)
+				}
+				if _, err := os.Stat(filepath.Join(absPath, "flake.nix")); err != nil {
+					fmt.Fprintf(os.Stderr, "no flake.nix in '%s'\n", absPath)
+					os.Exit(1)
+				}
+				profile = absPath
+			} else {
+				profilesPath := getProfilesPath()
+				availableProfiles, err := getAvailableProfiles(profilesPath)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "error reading profiles: %v\n", err)
+					os.Exit(1)
+				}
 
-			profileExists := slices.Contains(availableProfiles, profile)
+				profileExists := slices.Contains(availableProfiles, profile)
 
-			if !profileExists && profile != "local" && profile != "none" {
-				fmt.Fprintf(os.Stderr, "profile '%s' does not exist\n", profile)
-				listAvailableProfiles(profilesPath)
-				os.Exit(1)
+				if !profileExists && profile != "local" && profile != "none" {
+					fmt.Fprintf(os.Stderr, "profile '%s' does not exist\n", profile)
+					listAvailableProfiles(profilesPath)
+					os.Exit(1)
+				}
 			}
 
 			cwd, err := os.Getwd()

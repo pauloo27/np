@@ -163,9 +163,20 @@ func resolveProfile(args []string, nixDevProfilesPath string) (profile string, u
 	return "", false, false
 }
 
+// Profile names are directory names, so a "/" can only mean a path.
+func isPathProfile(profile string) bool {
+	return strings.Contains(profile, "/")
+}
+
 func resolveFlakeRef(profile string, useLocalFlake bool, variation, profilesPath string) (string, bool) {
 	flakeRef := "."
-	if !useLocalFlake {
+	if isPathProfile(profile) {
+		flakeRef = profile
+		if _, err := os.Stat(filepath.Join(flakeRef, "flake.nix")); err != nil {
+			fmt.Fprintf(os.Stderr, "no flake.nix in '%s'\n", flakeRef)
+			return "", false
+		}
+	} else if !useLocalFlake {
 		flakeRef = filepath.Join(profilesPath, profile)
 		if _, err := os.Stat(flakeRef); os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "profile '%s' not found\n", profile)
