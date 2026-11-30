@@ -34,4 +34,4 @@ inspect: spell lint staticcheck gosec
 # (build but with a smaller binary)
 .PHONY: dist
 dist:
-	go build -o $(BINARY_NAME) -ldflags="-w -s" -gcflags=all=-l -v
+	go build -o $(BINARY_NAME) -ldflags="-w -s" -gcflags=all=-l -v ./cmd/$(BINARY_NAME)

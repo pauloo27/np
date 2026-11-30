@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"code.db.cafe/pauloo27/np/config"
 	"github.com/spf13/cobra"
@@ -16,15 +17,10 @@ func getProfilesPath() string {
 		return cfg.ProfilesPath
 	}
 
-	configDir := os.Getenv("XDG_CONFIG_HOME")
+	configDir := config.GetConfigDir()
 	if configDir == "" {
-		homeDir, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		configDir = filepath.Join(homeDir, ".config")
+		return ""
 	}
-
 	return filepath.Join(configDir, "nix-conf/dev")
 }
 
@@ -45,11 +41,7 @@ func profileCompletion(includeLocal bool) func(*cobra.Command, []string, string)
 func listAvailableProfiles(profilesPath string) {
 	availableProfiles, err := getAvailableProfiles(profilesPath)
 	if err == nil && len(availableProfiles) > 0 {
-		fmt.Fprintf(os.Stderr, "available profiles:")
-		for _, p := range availableProfiles {
-			fmt.Fprintf(os.Stderr, " %s", p)
-		}
-		fmt.Fprintln(os.Stderr)
+		fmt.Fprintf(os.Stderr, "available profiles: %s\n", strings.Join(availableProfiles, " "))
 	}
 }
 
@@ -95,12 +87,15 @@ func runCommand(args ...string) error {
 	return cmd.Run()
 }
 
-func getBinPath(name string) (string, error) {
-	binPath, err := exec.LookPath(name)
+func execNix(env []string, args ...string) {
+	nixPath, err := exec.LookPath("nix")
 	if err != nil {
-		return "", fmt.Errorf("%s binary not found in PATH: %w", name, err)
+		fmt.Fprintf(os.Stderr, "nix binary not found in PATH: %v\n", err)
+		os.Exit(1)
 	}
-	return binPath, nil
+	if err := syscall.Exec(nixPath, append([]string{"nix"}, args...), env); err != nil {
+		panic(err)
+	}
 }
 
 func getShell() string {
@@ -122,45 +117,23 @@ func resolveVariation() string {
 	return ""
 }
 
-func resolveProfile(args []string, nixDevProfilesPath string) (profile string, useLocalFlake bool, ok bool) {
+func resolveProfile(args []string, nixDevProfilesPath string) (string, bool) {
 	if len(args) > 0 {
-		profile = args[0]
-		if profile == "none" {
-			return profile, false, true
-		}
-		if profile == "local" {
-			return profile, true, true
-		}
-		return profile, false, true
+		return args[0], true
 	}
 
 	if envProfile := os.Getenv("USING_NIX_DEV"); envProfile != "" {
-		profile = envProfile
-		if profile == "none" {
-			return profile, false, true
-		}
-		if profile == "local" {
-			return profile, true, true
-		}
-		return profile, false, true
+		return envProfile, true
 	}
 
-	detectedProfile, found := determineProfileName()
-	if found {
-		profile = detectedProfile
-		if profile == "none" {
-			return profile, false, true
-		}
-		if profile == "local" {
-			return profile, true, true
-		}
-		return profile, false, true
+	if detectedProfile, found := determineProfileName(); found {
+		return detectedProfile, true
 	}
 
 	fmt.Fprintf(os.Stderr, "no profile specified and could not determine one automatically\n")
 	fmt.Fprintf(os.Stderr, "use 'np set <profile>' to set a profile for this directory\n")
 	listAvailableProfiles(nixDevProfilesPath)
-	return "", false, false
+	return "", false
 }
 
 // Profile names are directory names, so a "/" can only mean a path.
@@ -168,7 +141,7 @@ func isPathProfile(profile string) bool {
 	return strings.Contains(profile, "/")
 }
 
-func resolveFlakeRef(profile string, useLocalFlake bool, variation, profilesPath string) (string, bool) {
+func resolveFlakeRef(profile, variation, profilesPath string) (string, bool) {
 	flakeRef := "."
 	if isPathProfile(profile) {
 		flakeRef = profile
@@ -176,7 +149,7 @@ func resolveFlakeRef(profile string, useLocalFlake bool, variation, profilesPath
 			fmt.Fprintf(os.Stderr, "no flake.nix in '%s'\n", flakeRef)
 			return "", false
 		}
-	} else if !useLocalFlake {
+	} else if profile != "local" {
 		flakeRef = filepath.Join(profilesPath, profile)
 		if _, err := os.Stat(flakeRef); os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "profile '%s' not found\n", profile)

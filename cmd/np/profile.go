@@ -1,9 +1,7 @@
 package main
 
 import (
-	"fmt"
 	"os"
-	"syscall"
 
 	"github.com/spf13/cobra"
 )
@@ -17,11 +15,9 @@ func newProfileCmd() *cobra.Command {
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: profileCompletion(true),
 		Run: func(cmd *cobra.Command, args []string) {
-			shell := getShell()
-
 			profilesPath := getProfilesPath()
 
-			profile, useLocalFlake, ok := resolveProfile(args, profilesPath)
+			profile, ok := resolveProfile(args, profilesPath)
 			if !ok {
 				os.Exit(1)
 			}
@@ -32,24 +28,14 @@ func newProfileCmd() *cobra.Command {
 					variation = resolveVariation()
 				}
 
-				flakeRef, ok = resolveFlakeRef(profile, useLocalFlake, variation, profilesPath)
+				flakeRef, ok = resolveFlakeRef(profile, variation, profilesPath)
 				if !ok {
 					os.Exit(1)
 				}
 			}
 
-			nixArgs := []string{"nix", "develop", flakeRef, "-c", shell}
-			env := append(os.Environ(), fmt.Sprintf("USING_NIX_DEV=%s", profile))
-
-			nixPath, err := getBinPath("nix")
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "%v\n", err)
-				os.Exit(1)
-			}
-
-			if err := syscall.Exec(nixPath, nixArgs, env); err != nil {
-				panic(err)
-			}
+			env := append(os.Environ(), "USING_NIX_DEV="+profile)
+			execNix(env, "develop", flakeRef, "-c", getShell())
 		},
 	}
 

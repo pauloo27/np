@@ -24,7 +24,7 @@ func newTmuxCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			profilesPath := getProfilesPath()
 
-			profile, useLocalFlake, ok := resolveProfile(args, profilesPath)
+			profile, ok := resolveProfile(args, profilesPath)
 			if !ok {
 				os.Exit(1)
 			}
@@ -35,11 +35,14 @@ func newTmuxCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			project := workspace.Projects[cwd]
+			var projectTmux config.Tmux
+			if project := workspace.Projects[cwd]; project != nil && project.Tmux != nil {
+				projectTmux = *project.Tmux
+			}
 
-			sessionName := filepath.Base(cwd)
-			if project != nil && project.Tmux.SessionName != "" {
-				sessionName = project.Tmux.SessionName
+			sessionName := projectTmux.SessionName
+			if sessionName == "" {
+				sessionName = filepath.Base(cwd)
 			}
 
 			checkSession := exec.Command("tmux", "has-session", "-t", "="+sessionName)
@@ -56,7 +59,7 @@ func newTmuxCmd() *cobra.Command {
 			if profile != "none" {
 				// One evaluation for all windows: parallel `nix develop` calls fight
 				// over the store lock and copy the flake source once each.
-				builtPath, ok := buildDevProfile(sessionName, profile, useLocalFlake, profilesPath)
+				builtPath, ok := buildDevProfile(sessionName, profile, profilesPath)
 				if !ok {
 					os.Exit(1)
 				}
@@ -72,19 +75,8 @@ func newTmuxCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			var windows []*config.TmuxWindow
-
-			hasCommandFlags := len(windowsCommandFlag) > 0 || windowCountFlag > 0
-
-			if !hasCommandFlags {
-				if project != nil && project.Tmux != nil && len(project.Tmux.Windows) > 0 {
-					windows = project.Tmux.Windows
-				} else {
-					windowCountFlag = 1
-				}
-			}
-
-			if len(windows) == 0 {
+			windows := projectTmux.Windows
+			if len(windows) == 0 || windowCountFlag > 0 || len(windowsCommandFlag) > 0 {
 				windows = buildTmuxWindows(windowCountFlag, windowsCommandFlag)
 			}
 
@@ -111,9 +103,9 @@ func newTmuxCmd() *cobra.Command {
 				}
 			}
 
-			windowSeletion := []string{"tmux", "select-window", "-t", fmt.Sprintf("%d", cfg.TmuxBaseWindowIndex)}
-			if err := runCommand(windowSeletion...); err != nil {
-				fmt.Fprintf(os.Stderr, "error creating tmux session: %v\n", err)
+			windowSelection := []string{"tmux", "select-window", "-t", fmt.Sprintf("%s:%d", sessionName, cfg.TmuxBaseWindowIndex)}
+			if err := runCommand(windowSelection...); err != nil {
+				fmt.Fprintf(os.Stderr, "error selecting tmux window: %v\n", err)
 				os.Exit(1)
 			}
 
@@ -131,8 +123,8 @@ func newTmuxCmd() *cobra.Command {
 	return tmuxCmd
 }
 
-func buildDevProfile(sessionName, profile string, useLocalFlake bool, profilesPath string) (string, bool) {
-	flakeRef, ok := resolveFlakeRef(profile, useLocalFlake, resolveVariation(), profilesPath)
+func buildDevProfile(sessionName, profile, profilesPath string) (string, bool) {
+	flakeRef, ok := resolveFlakeRef(profile, resolveVariation(), profilesPath)
 	if !ok {
 		return "", false
 	}

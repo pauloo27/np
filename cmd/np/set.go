@@ -90,11 +90,7 @@ func newSetCmd() *cobra.Command {
 
 			workspace.Projects[cwd] = project
 
-			if err := workspace.Save(); err != nil {
-				fmt.Fprintf(os.Stderr, "error saving workspace: %v\n", err)
-				os.Exit(1)
-			}
-
+			mustSaveWorkspace()
 			fmt.Printf("Set profile '%s' for %s\n", profile, cwd)
 
 			if len(droppedKeys) > 0 {

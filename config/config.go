@@ -20,14 +20,22 @@ type Config struct {
 	Aliases             map[string]*Alias `yaml:"aliases,omitempty"`
 }
 
+// GetConfigDir follows XDG on every OS, unlike os.UserConfigDir.
+func GetConfigDir() string {
+	if configDir := os.Getenv("XDG_CONFIG_HOME"); configDir != "" {
+		return configDir
+	}
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(homeDir, ".config")
+}
+
 func GetConfigPath() string {
-	configDir := os.Getenv("XDG_CONFIG_HOME")
+	configDir := GetConfigDir()
 	if configDir == "" {
-		homeDir, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		configDir = filepath.Join(homeDir, ".config")
+		return ""
 	}
 	return filepath.Join(configDir, "np", "config.yaml")
 }
@@ -41,7 +49,7 @@ func LoadConfig() (*Config, error) {
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return &Config{Aliases: make(map[string]*Alias)}, nil
+			return &Config{}, nil
 		}
 		return nil, err
 	}
@@ -49,10 +57,6 @@ func LoadConfig() (*Config, error) {
 	var config Config
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return nil, err
-	}
-
-	if config.Aliases == nil {
-		config.Aliases = make(map[string]*Alias)
 	}
 
 	return &config, nil
