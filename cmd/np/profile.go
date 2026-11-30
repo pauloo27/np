@@ -3,14 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"github.com/spf13/cobra"
 )
 
 func newProfileCmd() *cobra.Command {
-	var variation string
+	var variation, builtProfile string
 
 	cmd := &cobra.Command{
 		Use:               "profile [profile]",
@@ -27,36 +26,20 @@ func newProfileCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			if variation == "" {
-				variation = resolveVariation()
-			}
-
-			var nixArgs []string
-			var env []string
-
-			if useLocalFlake {
-				flakeRef := "."
-				if variation != "" {
-					flakeRef = ".#" + variation
+			flakeRef := builtProfile
+			if flakeRef == "" {
+				if variation == "" {
+					variation = resolveVariation()
 				}
-				nixArgs = []string{"nix", "develop", flakeRef, "-c", shell}
-				env = append(os.Environ(), "USING_NIX_DEV=local")
-			} else {
-				profilePath := filepath.Join(profilesPath, profile)
 
-				if _, err := os.Stat(profilePath); os.IsNotExist(err) {
-					fmt.Fprintf(os.Stderr, "profile '%s' not found\n", profile)
-					listAvailableProfiles(profilesPath)
+				flakeRef, ok = resolveFlakeRef(profile, useLocalFlake, variation, profilesPath)
+				if !ok {
 					os.Exit(1)
 				}
-
-				flakeRef := profilePath
-				if variation != "" {
-					flakeRef = profilePath + "#" + variation
-				}
-				nixArgs = []string{"nix", "develop", flakeRef, "-c", shell}
-				env = append(os.Environ(), fmt.Sprintf("USING_NIX_DEV=%s", profile))
 			}
+
+			nixArgs := []string{"nix", "develop", flakeRef, "-c", shell}
+			env := append(os.Environ(), fmt.Sprintf("USING_NIX_DEV=%s", profile))
 
 			nixPath, err := getBinPath("nix")
 			if err != nil {
@@ -71,6 +54,7 @@ func newProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&variation, "variation", "v", "", "Nix develop variation (e.g. node22)")
+	cmd.Flags().StringVar(&builtProfile, "built", "", "Use a prebuilt nix develop profile instead of evaluating the flake")
 
 	return cmd
 }

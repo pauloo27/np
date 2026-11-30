@@ -163,6 +163,23 @@ func resolveProfile(args []string, nixDevProfilesPath string) (profile string, u
 	return "", false, false
 }
 
+func resolveFlakeRef(profile string, useLocalFlake bool, variation, profilesPath string) (string, bool) {
+	flakeRef := "."
+	if !useLocalFlake {
+		flakeRef = filepath.Join(profilesPath, profile)
+		if _, err := os.Stat(flakeRef); os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "profile '%s' not found\n", profile)
+			listAvailableProfiles(profilesPath)
+			return "", false
+		}
+	}
+
+	if variation != "" {
+		flakeRef += "#" + variation
+	}
+	return flakeRef, true
+}
+
 func parseMetaPairs(pairs []string) (map[string]string, error) {
 	if len(pairs) == 0 {
 		return nil, nil

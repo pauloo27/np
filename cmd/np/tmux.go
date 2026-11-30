@@ -29,21 +29,6 @@ func newTmuxCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			variation := resolveVariation()
-
-			var profileStartCmd string
-			if profile != "none" {
-				variationFlag := ""
-				if variation != "" {
-					variationFlag = fmt.Sprintf(" -v %s", variation)
-				}
-				if useLocalFlake {
-					profileStartCmd = fmt.Sprintf("%s profile local%s", os.Args[0], variationFlag)
-				} else {
-					profileStartCmd = fmt.Sprintf("%s profile %s%s", os.Args[0], profile, variationFlag)
-				}
-			}
-
 			cwd, err := os.Getwd()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error getting current work directory: %v", err)
@@ -65,6 +50,17 @@ func newTmuxCmd() *cobra.Command {
 					os.Exit(1)
 				}
 				return
+			}
+
+			var profileStartCmd string
+			if profile != "none" {
+				// One evaluation for all windows: parallel `nix develop` calls fight
+				// over the store lock and copy the flake source once each.
+				builtPath, ok := buildDevProfile(sessionName, profile, useLocalFlake, profilesPath)
+				if !ok {
+					os.Exit(1)
+				}
+				profileStartCmd = fmt.Sprintf("%s profile %s --built %s", os.Args[0], profile, builtPath)
 			}
 
 			tmuxNewSession := []string{"tmux", "new-session", "-e", "SHOULD_USE_NIX_DEV=" + profile, "-d", "-s", sessionName, "-c", cwd}
@@ -133,4 +129,31 @@ func newTmuxCmd() *cobra.Command {
 	tmuxCmd.Flags().StringArrayVarP(&windowsCommandFlag, "window", "w", []string{}, "Add a window with a command")
 
 	return tmuxCmd
+}
+
+func buildDevProfile(sessionName, profile string, useLocalFlake bool, profilesPath string) (string, bool) {
+	flakeRef, ok := resolveFlakeRef(profile, useLocalFlake, resolveVariation(), profilesPath)
+	if !ok {
+		return "", false
+	}
+
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error getting cache directory: %v\n", err)
+		return "", false
+	}
+
+	profilesDir := filepath.Join(cacheDir, "np", "profiles")
+	if err := os.MkdirAll(profilesDir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "error creating profiles directory: %v\n", err)
+		return "", false
+	}
+
+	builtPath := filepath.Join(profilesDir, sessionName)
+	if err := runCommand("nix", "develop", flakeRef, "--profile", builtPath, "-c", "true"); err != nil {
+		fmt.Fprintf(os.Stderr, "error building nix develop profile: %v\n", err)
+		return "", false
+	}
+
+	return builtPath, true
 }
