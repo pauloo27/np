@@ -31,7 +31,7 @@
 
             package = mkOption {
               type = types.package;
-              default = self.packages.${pkgs.system}.default;
+              default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
               defaultText = literalExpression "pkgs.np";
               description = "The np package to use.";
             };
