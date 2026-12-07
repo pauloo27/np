@@ -149,5 +149,12 @@ func buildDevProfile(sessionName, profile, profilesPath string) (string, bool) {
 		return "", false
 	}
 
+	// Each build adds a generation, and every generation is a GC root. Drop
+	// the old ones so the GC can free shells that are no longer current.
+	// Quiet on success: nix prints one line per removed generation.
+	if out, err := exec.Command("nix", "profile", "wipe-history", "--profile", builtPath).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not wipe old profile generations: %v\n%s", err, out)
+	}
+
 	return builtPath, true
 }
